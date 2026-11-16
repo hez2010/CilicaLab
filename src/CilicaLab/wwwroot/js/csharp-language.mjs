@@ -2,6 +2,7 @@ export function registerCSharpLanguageServices(monaco, editor, callback, setDiag
     const sourceModel = editor.getModel();
     const pending = new Set();
     const sessions = new Set();
+    const codeFixSessions = new Set();
     let disposed = false;
     let diagnosticsTimer;
 
@@ -16,7 +17,7 @@ export function registerCSharpLanguageServices(monaco, editor, callback, setDiag
         if (disposed || model !== sourceModel || token.isCancellationRequested) return null;
         const version = model.getVersionId();
         return {
-            source: model.getValue(),
+            source: model.getValue(), version,
             current: () => !disposed && !model.isDisposed() && (allowTyping || model.getVersionId() === version) && !token.isCancellationRequested
         };
     }
@@ -26,9 +27,23 @@ export function registerCSharpLanguageServices(monaco, editor, callback, setDiag
         return new monaco.Range(from.lineNumber, from.column, to.lineNumber, to.column);
     }
 
+    function workspaceEdit(model, version, edits) {
+        return {
+            edits: edits.map(edit => ({
+                resource: model.uri, versionId: version,
+                textEdit: { range: range(model, edit.start, edit.length), text: edit.text }
+            }))
+        };
+    }
+
     function release(sessionId) {
         if (!sessions.delete(sessionId)) return;
         return invoke("ReleaseCompletions", sessionId);
+    }
+
+    function releaseCodeFixes(sessionId) {
+        if (!codeFixSessions.delete(sessionId)) return;
+        return invoke("ReleaseCodeFixes", sessionId);
     }
 
     const kinds = monaco.languages.CompletionItemKind;
@@ -45,6 +60,41 @@ export function registerCSharpLanguageServices(monaco, editor, callback, setDiag
     const tokenModifiers = ["static", "readonly"];
 
     const registrations = [
+        monaco.languages.registerDefinitionProvider("csharp", {
+            async provideDefinition(model, position, token) {
+                const state = snapshot(model, token);
+                if (!state) return null;
+                const locations = await invoke("GetDefinitionsAsync", state.source, model.getOffsetAt(position));
+                return state.current() ? locations.map(location => ({ uri: model.uri, range: range(model, location.start, location.length) })) : null;
+            }
+        }),
+        monaco.languages.registerCodeActionProvider("csharp", {
+            async provideCodeActions(model, selection, context, token) {
+                const state = snapshot(model, token);
+                if (!state || context.markers.length === 0 || context.only && context.only !== "quickfix") return null;
+                const start = model.getOffsetAt(selection.getStartPosition());
+                const end = model.getOffsetAt(selection.getEndPosition());
+                const result = await invoke("GetCodeFixesAsync", state.source, start, end - start);
+                if (!result) return null;
+                codeFixSessions.add(result.sessionId);
+                if (!state.current()) { await releaseCodeFixes(result.sessionId); return null; }
+                return {
+                    actions: result.items.map((item, index) => ({
+                        title: item.title, kind: "quickfix",
+                        diagnostics: context.markers.filter(marker => marker.code === item.diagnosticId),
+                        sessionId: result.sessionId, index, version: state.version, model, current: state.current
+                    })),
+                    dispose: () => releaseCodeFixes(result.sessionId)
+                };
+            },
+            async resolveCodeAction(action, token) {
+                if (!action.current() || token.isCancellationRequested) return { ...action, disabled: "The source has changed. Open Quick Fix again." };
+                const result = await invoke("ResolveCodeFixAsync", action.sessionId, action.index);
+                if (!action.current() || token.isCancellationRequested || !result) return { ...action, disabled: "The source has changed. Open Quick Fix again." };
+                action.edit = workspaceEdit(action.model, action.version, result);
+                return action;
+            }
+        }, { providedCodeActionKinds: ["quickfix"] }),
         monaco.languages.registerDocumentSemanticTokensProvider("csharp", {
             getLegend: () => ({ tokenTypes, tokenModifiers }),
             async provideDocumentSemanticTokens(model, lastResultId, token) {
@@ -168,6 +218,7 @@ export function registerCSharpLanguageServices(monaco, editor, callback, setDiag
         changes.dispose();
         for (const registration of registrations) registration.dispose();
         for (const session of sessions) release(session);
+        for (const session of codeFixSessions) releaseCodeFixes(session);
         while (pending.size > 0) await Promise.allSettled([...pending]);
     };
 }

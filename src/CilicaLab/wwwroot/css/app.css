@@ -272,7 +272,7 @@ kbd { margin-left: 4px; padding: 2px 6px; border-radius: 5px; background: color-
 .workspace-splitter:focus-visible { outline: none; }
 .resizing { user-select: none; cursor: col-resize; }
 .resizing .editor-host { pointer-events: none; }
-.editor-overlays { position: relative; z-index: 50; }
+.monaco-editor .action-widget { position: relative; }
 .panel { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-panel); }
 .source-panel, .output-panel { display: flex; flex-direction: column; }
 .panel-heading, .view-tabs { height: 46px; min-height: 46px; flex-shrink: 0; }

@@ -1,7 +1,7 @@
 import { encodeShareState, decodeShareState, readCompilerOptions, ShareLinkError } from "./share-state.mjs";
 import { registerCSharpLanguageServices } from "./csharp-language.mjs";
 
-let sourceEditor, diffEditor, originalModel, modifiedModel, changeListener, overlays;
+let sourceEditor, diffEditor, originalModel, modifiedModel, changeListener;
 let settingSource = false;
 let graphviz;
 let disposeSplitter;
@@ -50,22 +50,20 @@ export async function initialize(sourceElement, diffElement, workspace, splitter
     } catch {
         shareError = "This share link could not be opened. Your saved code or the default example is shown.";
     }
-    overlays = document.createElement("div");
-    overlays.className = "editor-overlays monaco-editor";
-    document.body.append(overlays);
     const options = {
         theme: editorTheme(), automaticLayout: true, fontSize: 13, lineHeight: 22,
         fontFamily: "\"Cascadia Code\", \"Cascadia Mono\", \"JetBrains Mono\", \"SF Mono\", Menlo, Consolas, monospace",
         minimap: { enabled: false }, scrollBeyondLastLine: false, padding: { top: 16, bottom: 16 },
         lineNumbersMinChars: 3, tabSize: 4, insertSpaces: true, renderLineHighlight: "line",
         bracketPairColorization: { enabled: true }, overviewRulerBorder: false,
-        fixedOverflowWidgets: true, overflowWidgetsDomNode: overlays
+        fixedOverflowWidgets: true
     };
     sourceEditor = monaco.editor.create(sourceElement, {
         ...options, value: source, language: "csharp", ariaLabel: "C# source editor",
         quickSuggestions: { other: true, comments: false, strings: false },
         quickSuggestionsDelay: 150,
         "semanticHighlighting.enabled": true,
+        lightbulb: { enabled: "on" },
         suggestOnTriggerCharacters: true, parameterHints: { enabled: true }, wordBasedSuggestions: "off"
     });
     originalModel = monaco.editor.createModel("", "cilica-ir");
@@ -111,7 +109,7 @@ function defineEditorTheme() {
     const light = document.documentElement.dataset.theme === "light";
     monaco.editor.defineTheme(editorTheme(), {
         base: light ? "vs" : "vs-dark", inherit: true, rules,
-        colors: light ? {
+        colors: { ...(light ? {
             "editor.background": "#FFFFFF", "editor.foreground": "#1F2A37", "editorGutter.background": "#FFFFFF",
             "editorLineNumber.foreground": "#A3ADB9", "editorLineNumber.activeForeground": "#3C4857",
             "editor.lineHighlightBackground": "#F4F7FA", "editor.lineHighlightBorder": "#00000000",
@@ -135,6 +133,26 @@ function defineEditorTheme() {
             "diffEditor.insertedTextBackground": "#3FCF9A26", "diffEditor.removedTextBackground": "#F2788A24",
             "diffEditor.insertedLineBackground": "#2FB98A16", "diffEditor.removedLineBackground": "#F2788A14",
             "diffEditor.diagonalFill": "#2A323D99"
+        }),
+            "menu.background": style.getPropertyValue("--surface-overlay").trim(),
+            "menu.foreground": style.getPropertyValue("--text").trim(),
+            "menu.border": style.getPropertyValue("--border-strong").trim(),
+            "menu.selectionBackground": style.getPropertyValue("--control-hover").trim(),
+            "menu.selectionForeground": style.getPropertyValue("--text").trim(),
+            "list.hoverBackground": style.getPropertyValue("--control-hover").trim(),
+            "list.hoverForeground": style.getPropertyValue("--text").trim(),
+            "editorWidget.foreground": style.getPropertyValue("--text").trim(),
+            "editorLightBulb.foreground": style.getPropertyValue("--warning").trim(),
+            "editorLightBulbAutoFix.foreground": style.getPropertyValue("--accent").trim(),
+            "focusBorder": style.getPropertyValue("--accent").trim(),
+            "peekView.border": style.getPropertyValue("--accent").trim(),
+            "peekViewEditor.background": style.getPropertyValue("--surface").trim(),
+            "peekViewResult.background": style.getPropertyValue("--surface-raised").trim(),
+            "peekViewResult.fileForeground": style.getPropertyValue("--text").trim(),
+            "peekViewResult.lineForeground": style.getPropertyValue("--text-secondary").trim(),
+            "peekViewTitle.background": style.getPropertyValue("--surface-overlay").trim(),
+            "peekViewTitleLabel.foreground": style.getPropertyValue("--text").trim(),
+            "peekViewTitleDescription.foreground": style.getPropertyValue("--muted").trim()
         }
     });
 }
@@ -322,6 +340,7 @@ export function setDiagnostics(diagnostics, source = null) {
     if (source !== null && sourceEditor.getValue() !== source) return;
     monaco.editor.setModelMarkers(sourceEditor.getModel(), "roslyn", diagnostics.map(diagnostic => ({
         severity: diagnostic.severity === "Error" ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+        code: diagnostic.id,
         message: `${diagnostic.id}: ${diagnostic.message}`,
         startLineNumber: diagnostic.line, startColumn: diagnostic.column,
         endLineNumber: diagnostic.endLine, endColumn: diagnostic.endColumn
@@ -400,7 +419,6 @@ export async function dispose() {
     diffEditor.dispose();
     originalModel.dispose();
     modifiedModel.dispose();
-    overlays.remove();
     disposeSplitter();
     disposeTraceSplitter?.();
     disposeDismissal();

@@ -14,10 +14,10 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace CilicaLab.Compiler;
 
-public sealed class EditorLanguageService : IDisposable
+public sealed partial class EditorLanguageService : IDisposable
 {
     private readonly CompositionHost _composition;
-    private readonly AdhocWorkspace _workspace;
+    private readonly SnippetWorkspace _workspace;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<int, CompletionSession> _completions = [];
     private Document _document;
@@ -29,7 +29,7 @@ public sealed class EditorLanguageService : IDisposable
     public EditorLanguageService(FrameworkReferences references)
     {
         Assembly[] assemblies = [
-            typeof(AdhocWorkspace).Assembly,
+            typeof(Workspace).Assembly,
             typeof(Microsoft.CodeAnalysis.CSharp.Formatting.CSharpFormattingOptions).Assembly,
             typeof(CompletionService).Assembly,
             Assembly.Load("Microsoft.CodeAnalysis.CSharp.Features")
@@ -40,14 +40,10 @@ public sealed class EditorLanguageService : IDisposable
                 provider.Name is "KeywordCompletionProvider" or "SymbolCompletionProvider" or
                     "ObjectCreationCompletionProvider" or "NamedParameterCompletionProvider");
         _composition = new ContainerConfiguration().WithParts(parts).CreateContainer();
+        _codeFixProviders = new(CreateCodeFixProviderMap);
         var host = MefHostServices.Create(_composition);
-        _workspace = new AdhocWorkspace(host);
-        var project = _workspace.AddProject(ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(),
-            "CilicaLab.Snippet", "CilicaLab.Snippet", LanguageNames.CSharp,
-            parseOptions: SnippetCompilation.ParseOptions,
-            compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            metadataReferences: references.Metadata));
-        _document = _workspace.AddDocument(project.Id, "Snippet.cs", SourceText.From(""));
+        _workspace = new SnippetWorkspace(host, references);
+        _document = _workspace.Document;
     }
 
     private async Task<Document> GetDocumentAsync(string source)
@@ -209,6 +205,7 @@ public sealed class EditorLanguageService : IDisposable
         _lifetime.Cancel();
         _lifetime.Dispose();
         _completions.Clear();
+        _codeFixes.Clear();
         _workspace.Dispose();
         _composition.Dispose();
     }

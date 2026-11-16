@@ -158,6 +158,21 @@ public partial class Lab
         => _languageService!.GetSemanticTokensAsync(source);
 
     [JSInvokable]
+    public Task<EditorCodeFixes?> GetCodeFixesAsync(string source, int start, int length)
+        => _languageService!.GetCodeFixesAsync(source, start, length);
+
+    [JSInvokable]
+    public Task<IReadOnlyList<EditorTextEdit>?> ResolveCodeFixAsync(int sessionId, int index)
+        => _languageService!.ResolveCodeFixAsync(sessionId, index);
+
+    [JSInvokable]
+    public void ReleaseCodeFixes(int sessionId) => _languageService!.ReleaseCodeFixes(sessionId);
+
+    [JSInvokable]
+    public Task<IReadOnlyList<EditorLocation>> GetDefinitionsAsync(string source, int position)
+        => _languageService!.GetDefinitionsAsync(source, position);
+
+    [JSInvokable]
     public void SourceChanged()
     {
         _dirty = true;
